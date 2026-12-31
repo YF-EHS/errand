@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>2027 駕駛差勤登記與分析</title>
-<meta name="claude:search" content="2027 年駕駛差勤系統：每日登記、月曆總表、出勤前三名、全勤名單、連續出勤提醒與請假分析，可匯出 Excel 與備份。">
+<title>駕駛差勤登記與分析</title>
+<meta name="claude:search" content="駕駛差勤系統：每日登記、月曆總表、出勤前三名、全勤名單、連續出勤提醒與請假分析，可匯出 Excel 與備份。">
 <style>
 :root{--bg:#f4f6f8;--card:#fff;--tx:#1b2430;--mu:#5d6878;--ln:#dde1e8;--ac:#1f5fbf;--hol:#fdeeee;--warn:#b45309}
 @media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d222a;--tx:#e8ebf0;--mu:#9aa5b5;--ln:#323a46;--ac:#7fb0ff;--hol:#33252a;--warn:#f0a44b}}
@@ -33,7 +33,8 @@ button:disabled{cursor:default;opacity:.55}button.on:disabled{opacity:1}
 </head>
 <body>
 <main>
-<h1>2027 駕駛差勤登記與分析</h1>
+<div class="row"><h1>駕駛差勤登記與分析</h1><select id="year" aria-label="年度"></select></div>
+<div id="holwarn" class="warn"></div>
 <div class="row"><span id="status" class="mu">讀取資料中…</span><span id="acct" class="mu"></span></div>
 <div id="login" class="row" hidden><input id="em" type="email" placeholder="電子郵件" autocomplete="username"><input id="pw" type="password" placeholder="密碼" autocomplete="current-password"><button data-a="login">登入</button></div>
 <section id="banner"><b class="warn">示範資料（虛構），不會儲存。</b> <button data-a="demo-off">結束示範</button></section>
@@ -47,13 +48,40 @@ button:disabled{cursor:default;opacity:.55}button.on:disabled{opacity:1}
 <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script>
-const Y=2027,$=id=>document.getElementById(id);
+const BASE=2027,NOW=new Date(),$=id=>document.getElementById(id);
+let Y=Math.max(BASE,NOW.getFullYear());
+const YEARS=Array.from({length:Math.max(BASE+1,NOW.getFullYear()+1)-BASE+1},(_,i)=>BASE+i);
 const CODES=[['○','出勤'],['※','假日'],['●','請假'],['▲','排休'],['▽','無法配合工作排休'],['◎','病假有附證明'],['⊕','喪假'],['△','原定請假改排休'],['◆','公假'],['⊙','停薪留職'],['■','公傷病假'],['☆','未接電話無法聯絡'],['╳','曠職']];
 const LABEL=Object.fromEntries(CODES),MAIN=['○','※','●','▲','▽'];
 // 116年政府行政機關辦公日曆表中，週末以外的放假日
-const HOL={'01-01':'元旦','02-04':'小年夜','02-05':'除夕','02-08':'春節','02-09':'春節補假','02-10':'春節補假','03-01':'和平紀念日補假','04-05':'清明節','04-06':'兒童節補假','04-30':'勞動節補假','06-09':'端午節','09-15':'中秋節','09-28':'教師節','10-11':'國慶日補假','10-25':'光復節','12-24':'行憲紀念日補假','12-31':'元旦補假'};
+const HOL_2027={'01-01':'元旦','02-04':'小年夜','02-05':'除夕','02-08':'春節','02-09':'春節補假','02-10':'春節補假','03-01':'和平紀念日補假','04-05':'清明節','04-06':'兒童節補假','04-30':'勞動節補假','06-09':'端午節','09-15':'中秋節','09-28':'教師節','10-11':'國慶日補假','10-25':'光復節','12-24':'行憲紀念日補假','12-31':'元旦補假'};
 const WD='日一二三四五六';
-const DAYS=[];for(let d=new Date(Date.UTC(Y,0,1));d.getUTCFullYear()===Y;d.setUTCDate(d.getUTCDate()+1))DAYS.push(d.toISOString().slice(5,10));
+let HOL={},DAYS=[];
+function buildDays(){DAYS=[];for(let d=new Date(Date.UTC(Y,0,1));d.getUTCFullYear()===Y;d.setUTCDate(d.getUTCDate()+1))DAYS.push(d.toISOString().slice(5,10));}
+const todayKey=()=>`${String(NOW.getMonth()+1).padStart(2,'0')}-${String(NOW.getDate()).padStart(2,'0')}`;
+/* 國定假日：2027 內建；其他年度抓取第三方整理的政府辦公日曆 */
+const HOL_SOURCES=[y=>`https://cdn.jsdelivr.net/gh/jacktdry/TaiwanCalendar/docs/${y}.json`,y=>`https://cdn.jsdelivr.net/gh/imsyuan/taiwan-holidays/data/${y}/holidays.json`];
+function parseHol(list,y){
+ if(!Array.isArray(list))return null;
+ const o={};let off=0;
+ for(const r of list){const d=String(r.date||'').replace(/-/g,'');if(!d.startsWith(String(y))||d.length!==8)continue;
+  const k=d.slice(4,6)+'-'+d.slice(6),weekend=new Date(`${y}-${k}T00:00:00Z`).getUTCDay()%6===0;
+  if(r.isHoliday===true){off++;if(!weekend)o[k]=String(r.description||'假日');}
+  else if(r.isHoliday===false&&weekend)o[k]=false;}
+ return off>=10?o:null;
+}
+async function loadHol(){
+ const y=Y;$('holwarn').textContent='';
+ if(y===2027){HOL=HOL_2027;return;}
+ try{HOL=JSON.parse(localStorage.getItem('hol'+y))||{};}catch{HOL={};}
+ const cached=Object.keys(HOL).length>0;
+ for(const src of HOL_SOURCES){
+  try{const res=await fetch(src(y));if(!res.ok)continue;const o=parseHol(await res.json(),y);
+   if(o){if(y!==Y)return;HOL=o;try{localStorage.setItem('hol'+y,JSON.stringify(o));}catch{}render();return;}
+  }catch{}
+ }
+ if(y===Y&&!cached)$('holwarn').textContent=`還抓不到 ${y} 年的國定假日（可能尚未公布），目前只把週六、週日當假日。國定假日請在「每日登記」按「改為假日」。`;
+}
 const wd=k=>new Date(`${Y}-${k}T00:00:00Z`).getUTCDay();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -61,7 +89,7 @@ let data={drivers:{},months:{}},real=null,demo=false,db=null,ready=false,store='
 let editor=null,gate='',inflight=0,tab='day',day='01-01',month='01',paint='●',range='',deduct=true,conds=new Set(['●','▽']),armed='';
 const emptyMonth=()=>({c:{},h:{}});
 const M=k=>data.months[k.slice(0,2)]||emptyMonth();
-const isHol=k=>{const h=M(k).h[k.slice(3)];return h!==undefined?h:!!HOL[k]||wd(k)%6===0;};
+const isHol=k=>{const h=M(k).h[k.slice(3)];if(h!==undefined)return h;return k in HOL?HOL[k]!==false:wd(k)%6===0;};
 const code=(k,id)=>M(k).c[k.slice(3)]?.[id]||'';
 const active=(d,k)=>(!d.start||d.start<=`${Y}-${k}`)&&(!d.end||d.end>=`${Y}-${k}`);
 const drivers=()=>Object.entries(data.drivers).map(([id,d])=>({id,...d})).sort((a,b)=>String(a.code).localeCompare(String(b.code))||a.name.localeCompare(b.name,'zh-Hant'));
@@ -71,19 +99,29 @@ const status=(t,w)=>{$('status').textContent=t;$('status').className=w?'warn':'m
 function merge(a,b){for(const k in b){if(b[k]&&typeof b[k]==='object'){a[k]=merge({...(a[k]||{})},b[k]);}else a[k]=b[k];}return a;}
 // Firestore 合併寫入時，空物件會蓋掉原有資料，所以寫入前先移除
 function prune(o){const r={};for(const k in o){let v=o[k];if(v&&typeof v==='object'){v=prune(v);if(!Object.keys(v).length)continue;}r[k]=v;}return r;}
-function saveLocal(){try{localStorage.setItem('duty'+Y,JSON.stringify(data));}catch{status('此瀏覽器無法儲存，請用「備份」下載資料',1);}}
+const colName=y=>y===BASE?'months':'months'+y;
+const readLocal=y=>{try{return JSON.parse(localStorage.getItem('duty'+y))||{};}catch{return{};}};
+function writeLocal(y,o){try{localStorage.setItem('duty'+y,JSON.stringify(o));}catch{status('此瀏覽器無法儲存，請按「儲存」下載資料',1);}}
+function saveLocal(){
+ if(Y===BASE){writeLocal(BASE,{drivers:data.drivers,months:data.months});return;}
+ writeLocal(BASE,{months:{},...readLocal(BASE),drivers:data.drivers});writeLocal(Y,{months:data.months});
+}
+function loadLocal(){data={drivers:readLocal(BASE).drivers||{},months:readLocal(Y).months||{}};}
 async function track(p){
  inflight++;status(navigator.onLine?'同步中…':'目前離線，恢復連線後會同步，請勿關閉頁面',!navigator.onLine);
  try{await p;if(--inflight===0)status(store);}
  catch(e){inflight--;status('存檔失敗：'+(e.code||e.message),1);}
 }
-function patchMonth(m,p){
+function patchMonth(m,p,y=Y){
  if(db&&!editor&&!demo)return;
- data.months[m]=merge(merge(emptyMonth(),data.months[m]||{}),p);
+ if(y===Y)data.months[m]=merge(merge(emptyMonth(),data.months[m]||{}),p);
  if(demo)return;
- if(!db){saveLocal();return;}
+ if(!db){
+  if(y===Y){saveLocal();return;}
+  const o=readLocal(y);o.months||={};o.months[m]=merge(merge(emptyMonth(),o.months[m]||{}),p);writeLocal(y,o);return;
+ }
  const clean=prune(p);
- if(Object.keys(clean).length)track(db.collection('months').doc(m).set(clean,{merge:true}));
+ if(Object.keys(clean).length)track(db.collection(colName(y)).doc(m).set(clean,{merge:true}));
 }
 async function saveDriver(id,d){
  if(db&&!editor&&!demo)return;
@@ -97,7 +135,8 @@ addEventListener('beforeunload',e=>{if(inflight){e.preventDefault();e.returnValu
 let unsubs=[];
 function listen(){
  const got={};ready=false;gate='';render();
- const sub=name=>db.collection(name).onSnapshot({includeMetadataChanges:true},q=>{
+ unsubs.forEach(f=>f());
+ const sub=(name,coll)=>db.collection(coll).onSnapshot({includeMetadataChanges:true},q=>{
   const o={};q.docs.forEach(x=>o[x.id]=merge(name==='months'?emptyMonth():{},x.data()));
   (demo?real:data)[name]=o;
   if(!q.metadata.fromCache)got[name]=true;
@@ -108,12 +147,23 @@ function listen(){
   gate=e.code==='permission-denied'?'沒有權限。請確認網址的密鑰和 Firestore 規則一致，且規則已發布。':'讀取失敗：'+esc(e.code);
   status('無法讀取雲端資料',1);render();
  });
- unsubs=[sub('drivers'),sub('months')];
+ unsubs=[sub('drivers','drivers'),sub('months',colName(Y))];
+}
+function setYear(y){
+ if(demo){data=real;demo=false;}
+ Y=y;buildDays();
+ const today=y===NOW.getFullYear();
+ day=today?todayKey():'01-01';month=day.slice(0,2);range='';
+ $('year').value=y;loadHol();
+ if(db){data.months={};listen();}else{loadLocal();render();}
 }
 function init(){
+ buildDays();if(Y===NOW.getFullYear()){day=todayKey();month=day.slice(0,2);}
+ $('year').innerHTML=YEARS.map(y=>`<option value="${y}">${y} 年</option>`).join('');$('year').value=Y;
+ loadHol();
  const cfg=window.FIREBASE_CONFIG;
  if(!cfg||!cfg.apiKey||cfg.apiKey.startsWith('請')){
-  try{data=merge({drivers:{},months:{}},JSON.parse(localStorage.getItem('duty'+Y)||'{}'));}catch{}
+  loadLocal();
   ready=true;status('尚未設定 Firebase：目前資料只存在這台電腦，不會同步。',1);render();return;
  }
  if(!window.firebase){status('無法載入 Firebase，請檢查網路後重新整理。',1);return;}
@@ -121,7 +171,7 @@ function init(){
  // 網址 # 後面的密鑰決定讀寫哪一份資料，密鑰不寫在程式裡
  const key=location.hash.slice(1);
  if(!/^[A-Za-z0-9_-]{16,}$/.test(key)){gate='網址不完整，請使用管理者提供的完整網址（含 # 後面的密鑰）。';status('尚未連到資料',1);render();return;}
- db=firebase.firestore().collection('duty'+Y).doc(key);
+ db=firebase.firestore().collection('duty'+BASE).doc(key);
  store='已同步到雲端。';
  status('讀取資料中…');listen();
  firebase.auth().onAuthStateChanged(u=>{editor=u;$('login').hidden=true;render();});
@@ -219,15 +269,27 @@ function workbook(){
  ws['!cols']=[{wch:22},...list.map(()=>({wch:8}))];
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,Y+'駕駛差勤統計');return wb;
 }
-function backup(name){
+async function allYears(){
+ const out={};
+ for(const y of YEARS){
+  let months={};
+  if(y===Y)months=data.months;
+  else if(db)(await db.collection(colName(y)).get()).docs.forEach(x=>months[x.id]=x.data());
+  else months=readLocal(y).months||{};
+  if(Object.keys(months).length)out[y]={months};
+ }
+ return out;
+}
+async function backup(name){
+ const years=await allYears();
  const d=new Date(),p=n=>String(n).padStart(2,'0');
- save(`${name}_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`,JSON.stringify(data));
+ save(`${name}_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`,JSON.stringify({drivers:data.drivers,years}));
 }
 // 只清除差勤記號；司機名單與假日設定保留
 function wipe(){
  for(const[m,v]of Object.entries(data.months)){
   data.months[m]={c:{},h:{...(v.h||{})}};
-  if(db)track(db.collection('months').doc(m).set(data.months[m]));
+  if(db)track(db.collection(colName(Y)).doc(m).set(data.months[m]));
  }
  if(!db)saveLocal();
 }
@@ -245,11 +307,12 @@ async function roster(file){
 }
 async function restore(file){
  const o=JSON.parse(await file.text());
- if(!o.drivers||!o.months)throw new Error('不是本系統的備份檔');
+ const years=o.years||(o.months&&{[BASE]:{months:o.months}});
+ if(!o.drivers||!years)throw new Error('不是本系統的備份檔');
  for(const[id,d]of Object.entries(o.drivers))if(/^[\w-]+$/.test(id))await saveDriver(id,{code:String(d.code||''),name:String(d.name||''),start:d.start||'',end:d.end||''});
- for(const[m,p]of Object.entries(o.months))if(/^(0[1-9]|1[0-2])$/.test(m)){
-  const c={};for(const[dd,v]of Object.entries(p.c||{}))for(const[id,x]of Object.entries(v))if(x===''||LABEL[x])(c[dd]||={})[id]=x;
-  patchMonth(m,{c,h:p.h||{}});}
+ for(const[y,v]of Object.entries(years))if(/^20\d\d$/.test(y)&&+y>=BASE)for(const[m,p]of Object.entries(v.months||{}))if(/^(0[1-9]|1[0-2])$/.test(m)){
+  const c={};for(const[dd,w]of Object.entries(p.c||{}))for(const[id,x]of Object.entries(w))if(x===''||LABEL[x])(c[dd]||={})[id]=x;
+  patchMonth(m,{c,h:p.h||{}},+y);}
 }
 function demoOn(){
  real=data;demo=true;data={drivers:{},months:{}};
@@ -283,17 +346,19 @@ document.addEventListener('click',async e=>{
  else if(a==='load'){$('restore').click();return;}
  else if(a==='wipe'){
   if(db&&!editor)return;
-  if(!confirm('這個動作將刪除所有的差勤資料，僅保留司機名單，您確定嗎？'))return;
+  if(!confirm(`這個動作將刪除所有的差勤資料（${Y} 年），僅保留司機名單，您確定嗎？`))return;
   if(!confirm('您再確認一次，將全部刪除'))return;
-  backup('清除前自動備份');wipe();render();
+  try{await backup('清除前自動備份');}catch(err){alert('自動備份失敗，已取消清除。');return;}
+  wipe();render();
   setTimeout(()=>alert('若不小心誤刪或要回查過往資料，再讀取備份檔即可'),100);return;}
  else if(a==='xlsx'){save(`${Y}駕駛差勤統計.xlsx`,XLSX.write(workbook(),{type:'array',bookType:'xlsx'}));return;}
- else if(a==='backup'){backup('駕駛差勤備份');return;}
+ else if(a==='backup'){try{await backup('駕駛差勤備份');}catch(err){alert('備份失敗：'+(err.code||err.message));}return;}
  render();
 });
 document.addEventListener('change',async e=>{
  const t=e.target,f=t.dataset.f,id=t.dataset.id;
  if(['ncode','nname','em','pw'].includes(t.id))return;
+ if(t.id==='year'){t.blur();setYear(+t.value);return;}
  if(t.id==='date'){if(t.value.startsWith(Y+'-'))day=t.value.slice(5);}
  else if(t.id==='month')month=t.value;
  else if(t.id==='range')range=t.value;
