@@ -24,10 +24,11 @@ td.l,th.l{text-align:left}
 .grid td:first-child,.grid th:first-child{position:sticky;left:0;background:var(--card);text-align:left}
 .grid th:first-child{z-index:2}
 .grid td.c{cursor:pointer;min-width:42px;border-left:1px solid var(--ln)}
-.grid tr.h td{background:var(--hol)}
+.grid tr.h td{background:#FFC8B4;color:#1b2430}
 .bar{height:12px;background:var(--ac);border-radius:3px;min-width:1px}
 .bars{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center}
 button:disabled{cursor:default;opacity:.55}button.on:disabled{opacity:1}
+[hidden]{display:none!important}
 #banner{display:none;border-color:var(--warn)}
 </style>
 </head>
@@ -54,7 +55,7 @@ const YEARS=Array.from({length:Math.max(BASE+1,NOW.getFullYear()+1)-BASE+1},(_,i
 const CODES=[['○','出勤'],['※','假日'],['●','請假'],['▲','排休'],['▽','無法配合工作排休'],['◎','病假有附證明'],['⊕','喪假'],['△','原定請假改排休'],['◆','公假'],['⊙','停薪留職'],['■','公傷病假'],['☆','未接電話無法聯絡'],['╳','曠職']];
 const LABEL=Object.fromEntries(CODES),MAIN=['○','※','●','▲','▽'];
 // 116年政府行政機關辦公日曆表中，週末以外的放假日
-const HOL_2027={'01-01':'元旦','02-04':'小年夜','02-05':'除夕','02-08':'春節','02-09':'春節補假','02-10':'春節補假','03-01':'和平紀念日補假','04-05':'清明節','04-06':'兒童節補假','04-30':'勞動節補假','06-09':'端午節','09-15':'中秋節','09-28':'教師節','10-11':'國慶日補假','10-25':'光復節','12-24':'行憲紀念日補假','12-31':'元旦補假'};
+const HOL_2027={'02-06':'春節初一','02-07':'春節初二','02-28':'和平紀念日','04-04':'兒童節','05-01':'勞動節','10-10':'國慶日','12-25':'行憲紀念日','01-01':'元旦','02-04':'小年夜','02-05':'除夕','02-08':'春節','02-09':'春節補假','02-10':'春節補假','03-01':'和平紀念日補假','04-05':'清明節','04-06':'兒童節補假','04-30':'勞動節補假','06-09':'端午節','09-15':'中秋節','09-28':'教師節','10-11':'國慶日補假','10-25':'光復節','12-24':'行憲紀念日補假','12-31':'元旦補假'};
 const WD='日一二三四五六';
 let HOL={},DAYS=[];
 function buildDays(){DAYS=[];for(let d=new Date(Date.UTC(Y,0,1));d.getUTCFullYear()===Y;d.setUTCDate(d.getUTCDate()+1))DAYS.push(d.toISOString().slice(5,10));}
@@ -66,7 +67,7 @@ function parseHol(list,y){
  const o={};let off=0;
  for(const r of list){const d=String(r.date||'').replace(/-/g,'');if(!d.startsWith(String(y))||d.length!==8)continue;
   const k=d.slice(4,6)+'-'+d.slice(6),weekend=new Date(`${y}-${k}T00:00:00Z`).getUTCDay()%6===0;
-  if(r.isHoliday===true){off++;if(!weekend)o[k]=String(r.description||'假日');}
+  if(r.isHoliday===true){off++;if(!weekend||r.description)o[k]=String(r.description||'假日');}
   else if(r.isHoliday===false&&weekend)o[k]=false;}
  return off>=10?o:null;
 }
@@ -227,9 +228,9 @@ function vDay(list){
 function vGrid(list){
  const keys=DAYS.filter(k=>k.startsWith(month));
  const shown=list.filter(d=>keys.some(k=>active(d,k)));
- return`<section><div class="row"><select id="month">${monthOpts(month)}</select><span class="mu">選一個記號，再點格子：</span>${CODES.map(c=>`<button data-a="paint" data-v="${c[0]}" title="${c[1]}" class="${paint===c[0]?'on':''}">${c[0]} ${c[1].slice(0,4)}</button>`).join('')}<button data-a="paint" data-v="" class="${paint===''?'on':''}">橡皮擦</button></div>
+ return`<section><div class="row"><select id="month">${monthOpts(month)}</select><span class="mu">選一個記號，再點格子（再點一下取消）：</span>${CODES.map(c=>`<button data-a="paint" data-v="${c[0]}" title="${c[1]}" class="${paint===c[0]?'on':''}">${c[0]} ${c[1].slice(0,4)}</button>`).join('')}<button data-a="paint" data-v="" class="${paint===''?'on':''}">橡皮擦</button></div>
  <div class="scroll"><table class="grid"><tr><th>日期</th>${shown.map(d=>`<th>${esc(d.code)}<br>${esc(d.name)}</th>`).join('')}<th>出勤<br>人數</th></tr>
- ${keys.map(k=>`<tr class="${isHol(k)?'h':''}"><td>${+k.slice(0,2)}/${+k.slice(3)}（${WD[wd(k)]}）</td>${shown.map(d=>active(d,k)?`<td class="c" data-a="cell" data-k="${k}" data-id="${d.id}">${code(k,d.id)}</td>`:'<td class="mu">—</td>').join('')}<td><b>${shown.filter(d=>code(k,d.id)==='○').length||''}</b></td></tr>`).join('')}
+ ${keys.map(k=>`<tr class="${isHol(k)?'h':''}"><td>${+k.slice(0,2)}/${+k.slice(3)}（${WD[wd(k)]}）${isHol(k)&&HOL[k]?'-'+esc(HOL[k]):''}</td>${shown.map(d=>active(d,k)?`<td class="c" data-a="cell" data-k="${k}" data-id="${d.id}">${code(k,d.id)}</td>`:'<td class="mu">—</td>').join('')}<td><b>${shown.filter(d=>code(k,d.id)==='○').length||''}</b></td></tr>`).join('')}
  ${CODES.slice(0,5).map(c=>`<tr><td>${c[0]} 小計</td>${shown.map(d=>`<td>${keys.filter(k=>code(k,d.id)===c[0]).length}</td>`).join('')}<td></td></tr>`).join('')}</table></div></section>`;
 }
 function vStat(){
@@ -339,7 +340,7 @@ document.addEventListener('click',async e=>{
  else if(a==='set')setCode(day,id,v&&code(day,id)===v?'':v);
  else if(a==='fill'){const p={};drivers().filter(d=>active(d,day)&&!code(day,d.id)).forEach(d=>p[d.id]=isHol(day)?'※':'○');patchMonth(day.slice(0,2),{c:{[day.slice(3)]:p}});}
  else if(a==='paint')paint=v;
- else if(a==='cell')setCode(k,id,paint);
+ else if(a==='cell')setCode(k,id,code(k,id)===paint?'':paint);
  else if(a==='add'){const n=$('nname').value.trim();if(!n)return;await saveDriver(newId(),{code:$('ncode').value.trim(),name:n,start:'',end:''});}
  else if(a==='del'){if(armed==='del'+id){armed='';await saveDriver(id,null);}else armed='del'+id;}
  else if(['backup','load','xlsx','wipe'].includes(a)&&(demo||!ready)){alert(demo?'示範資料不能使用這個功能，請先結束示範。':'資料還在讀取中，請稍候再試。');return;}
