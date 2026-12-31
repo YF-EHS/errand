@@ -39,6 +39,7 @@ button:disabled{cursor:default;opacity:.55}button.on:disabled{opacity:1}
 <section id="banner"><b class="warn">示範資料（虛構），不會儲存。</b> <button data-a="demo-off">結束示範</button></section>
 <nav class="row" id="tabs"></nav>
 <div id="view"></div>
+<input type="file" id="restore" accept=".json" hidden>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js"></script>
@@ -144,23 +145,24 @@ const opt=(v,t,cur)=>`<option value="${v}" ${v===cur?'selected':''}>${t}</option
 const monthOpts=cur=>Array.from({length:12},(_,i)=>{const m=String(i+1).padStart(2,'0');return opt(m,(i+1)+' 月',cur);}).join('');
 
 /* ---------- 畫面 ---------- */
-const TABS=[['day','每日登記'],['grid','月曆總表'],['stat','統計分析'],['drv','司機名單'],['file','匯出與備份']];
+const TABS=[['day','每日登記'],['grid','月曆總表'],['stat','統計分析'],['drv','司機名單']];
 function lock(){
  const ro=!!db&&!editor&&!demo;
  $('acct').innerHTML=!db?'':editor?`可編輯：${esc(editor.email)} <button data-a="logout">登出</button>`:'唯讀 <button data-a="show-login">管理者登入</button>';
  if(!ro)return;
- $('view').querySelectorAll('[data-a=set],[data-a=fill],[data-a=hol],[data-a=add],[data-a=del],[data-f=other],[data-f=start],[data-f=end],#ncode,#nname,#roster,#restore').forEach(e=>e.disabled=true);
+ $('tabs').querySelectorAll('[data-a=load],[data-a=wipe]').forEach(e=>e.disabled=true);
+ $('view').querySelectorAll('[data-a=set],[data-a=fill],[data-a=hol],[data-a=add],[data-a=del],[data-f=other],[data-f=start],[data-f=end],#ncode,#nname,#roster').forEach(e=>e.disabled=true);
  $('view').querySelectorAll('[data-a=paint]').forEach(e=>e.hidden=true);
 }
 function render(){
  setTimeout(lock);
  const sc=$('view').querySelector('.scroll'),pos=sc&&[sc.scrollTop,sc.scrollLeft];
- $('tabs').innerHTML=TABS.map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${l}</button>`).join('');
+ $('tabs').innerHTML=TABS.map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')+'<span style="width:14px"></span><button data-a="backup">儲存</button><button data-a="load">讀取</button><button data-a="xlsx">匯出excel</button><button data-a="wipe">清除</button>';
  $('banner').style.display=demo?'block':'none';
  if(!ready&&!demo){$('view').innerHTML=`<section>${gate||'資料讀取中…'} <button data-a="demo">先看示範資料</button></section>`;return;}
  const list=drivers();
  if(!list.length&&['day','grid','stat'].includes(tab)){$('view').innerHTML='<section><h2>先建立司機名單</h2><p>到「司機名單」匯入 2026 年的 Excel，或手動新增。想先看效果可以載入示範資料。</p><button data-a="tab" data-v="drv">前往司機名單</button> <button data-a="demo">載入示範資料</button></section>';return;}
- $('view').innerHTML=({day:vDay,grid:vGrid,stat:vStat,drv:vDrv,file:vFile})[tab](list);
+ $('view').innerHTML=({day:vDay,grid:vGrid,stat:vStat,drv:vDrv})[tab](list);
  const s2=$('view').querySelector('.scroll');if(s2&&pos){[s2.scrollTop,s2.scrollLeft]=pos;}
 }
 function vDay(list){
@@ -170,7 +172,7 @@ function vDay(list){
  <b>週${WD[wd(day)]}・${hol?(HOL[day]||'假日'):'上班日'}</b><button data-a="hol">改為${hol?'上班日':'假日'}</button></div>
  <div class="row"><button class="on" data-a="fill">未登記的全部填「${hol?'※ 假日':'○ 出勤'}」</button><span class="mu">先點例外的人，再按這顆，已填的不會被蓋掉。</span></div>
  <div>${CODES.filter(c=>cnt[c[0]]).map(c=>`${c[0]} ${c[1]} <b>${cnt[c[0]]}</b>`).join('　')}　未登記 <b class="${cnt['']?'warn':''}">${cnt['']||0}</b></div></section>
- <section>${on.map(d=>{const c=code(day,d.id);return`<div class="row" style="border-bottom:1px solid var(--ln);padding-bottom:6px"><b style="min-width:9em">${esc(d.code)} ${esc(d.name)}</b>${MAIN.map(x=>`<button data-a="set" data-id="${d.id}" data-v="${x}" class="${c===x?'on':''}">${x} ${x==='▽'?'無法配合':LABEL[x]}</button>`).join('')}<select data-f="other" data-id="${d.id}">${opt('','其他…',MAIN.includes(c)?'':c)}${CODES.filter(x=>!MAIN.includes(x[0])).map(x=>opt(x[0],x[0]+' '+x[1],c)).join('')}</select>${c?`<button data-a="set" data-id="${d.id}" data-v="">清除</button>`:''}</div>`;}).join('')||'這天沒有在職司機。'}</section>`;
+ <section>${on.map(d=>{const c=code(day,d.id);return`<div class="row" style="border-bottom:1px solid var(--ln);padding-bottom:6px"><b style="min-width:9em">${esc(d.code)} ${esc(d.name)}</b>${MAIN.map(x=>`<button data-a="set" data-id="${d.id}" data-v="${x}" class="${c===x?'on':''}">${x} ${x==='▽'?'無法配合':LABEL[x]}</button>`).join('')}<select data-f="other" data-id="${d.id}">${opt('','其他…',MAIN.includes(c)?'':c)}${CODES.filter(x=>!MAIN.includes(x[0])).map(x=>opt(x[0],x[0]+' '+x[1],c)).join('')}</select>${c?`<button data-a="set" data-id="${d.id}" data-v="">刪除</button>`:''}</div>`;}).join('')||'這天沒有在職司機。'}</section>`;
 }
 function vGrid(list){
  const keys=DAYS.filter(k=>k.startsWith(month));
@@ -202,11 +204,6 @@ function vDrv(list){
  <section><h2>新增司機</h2><div class="row"><input id="ncode" placeholder="代號" size="6"><input id="nname" placeholder="姓名" size="10"><button data-a="add">新增</button></div></section>
  <section><h2>在職司機（${list.length}）</h2><div class="mu">有人離職請填離職日，不要刪除，歷史紀錄才會保留。到職日空白代表年初就在職。</div>${table(['代號','姓名','到職日','離職日',''],list.map(d=>[esc(d.code),esc(d.name),`<input type="date" data-f="start" data-id="${d.id}" value="${esc(d.start||'')}">`,`<input type="date" data-f="end" data-id="${d.id}" value="${esc(d.end||'')}">`,`<button data-a="del" data-id="${d.id}">${armed==='del'+d.id?'確定刪除？':'刪除'}</button>`]))}</section>`;
 }
-function vFile(){
- return`<section><h2>匯出 Excel</h2><p>版面與您現在的「駕駛差勤統計」相同：司機橫排、日期直排，上方合計用 COUNTIF 公式。</p><button data-a="xlsx">下載 2027 Excel</button></section>
- <section><h2>備份與還原</h2><p>建議每週備份一次。</p><div class="row"><button data-a="backup">下載備份檔</button><label>還原：<input type="file" id="restore" accept=".json"></label></div><div id="fmsg" class="warn"></div></section>`;
-}
-
 /* ---------- 匯出匯入 ---------- */
 function save(filename,bytes){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes]));a.download=filename;a.click();
@@ -221,6 +218,18 @@ function workbook(){
  DAYS.forEach((k,i)=>ws['A'+(first+i)]={t:'n',v:Date.UTC(Y,+k.slice(0,2)-1,+k.slice(3))/864e5+25569,z:'m/d'});
  ws['!cols']=[{wch:22},...list.map(()=>({wch:8}))];
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,Y+'駕駛差勤統計');return wb;
+}
+function backup(name){
+ const d=new Date(),p=n=>String(n).padStart(2,'0');
+ save(`${name}_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`,JSON.stringify(data));
+}
+// 只清除差勤記號；司機名單與假日設定保留
+function wipe(){
+ for(const[m,v]of Object.entries(data.months)){
+  data.months[m]={c:{},h:{...(v.h||{})}};
+  if(db)track(db.collection('months').doc(m).set(data.months[m]));
+ }
+ if(!db)saveLocal();
 }
 const newId=()=>'d'+Math.random().toString(36).slice(2,10);
 async function roster(file){
@@ -264,14 +273,22 @@ document.addEventListener('click',async e=>{
  else if(a==='demo-off'){data=real;demo=false;}
  else if(a==='step')day=DAYS[Math.min(DAYS.length-1,Math.max(0,DAYS.indexOf(day)+ +v))];
  else if(a==='hol')patchMonth(day.slice(0,2),{h:{[day.slice(3)]:!isHol(day)}});
- else if(a==='set')setCode(day,id,v);
+ else if(a==='set')setCode(day,id,v&&code(day,id)===v?'':v);
  else if(a==='fill'){const p={};drivers().filter(d=>active(d,day)&&!code(day,d.id)).forEach(d=>p[d.id]=isHol(day)?'※':'○');patchMonth(day.slice(0,2),{c:{[day.slice(3)]:p}});}
  else if(a==='paint')paint=v;
  else if(a==='cell')setCode(k,id,paint);
  else if(a==='add'){const n=$('nname').value.trim();if(!n)return;await saveDriver(newId(),{code:$('ncode').value.trim(),name:n,start:'',end:''});}
  else if(a==='del'){if(armed==='del'+id){armed='';await saveDriver(id,null);}else armed='del'+id;}
+ else if(['backup','load','xlsx','wipe'].includes(a)&&(demo||!ready)){alert(demo?'示範資料不能使用這個功能，請先結束示範。':'資料還在讀取中，請稍候再試。');return;}
+ else if(a==='load'){$('restore').click();return;}
+ else if(a==='wipe'){
+  if(db&&!editor)return;
+  if(!confirm('這個動作將刪除所有的差勤資料，僅保留司機名單，您確定嗎？'))return;
+  if(!confirm('您再確認一次，將全部刪除'))return;
+  backup('清除前自動備份');wipe();render();
+  setTimeout(()=>alert('若不小心誤刪或要回查過往資料，再讀取備份檔即可'),100);return;}
  else if(a==='xlsx'){save(`${Y}駕駛差勤統計.xlsx`,XLSX.write(workbook(),{type:'array',bookType:'xlsx'}));return;}
- else if(a==='backup'){save(`駕駛差勤備份${Y}.json`,JSON.stringify(data));return;}
+ else if(a==='backup'){backup('駕駛差勤備份');return;}
  render();
 });
 document.addEventListener('change',async e=>{
@@ -286,7 +303,7 @@ document.addEventListener('change',async e=>{
  else if(f==='start'||f==='end'){const{id:_,...d}={id,...data.drivers[id]};await saveDriver(id,{...d,[f]:t.value});}
  else if(t.id==='roster'){if(demo){$('rmsg').textContent='請先結束示範資料。';return;}
   let msg;try{msg=await roster(t.files[0]);}catch(err){msg='讀取失敗：'+err.message;}t.blur();render();if($('rmsg'))$('rmsg').textContent=msg;return;}
- else if(t.id==='restore'){let msg='還原完成。';if(demo)msg='請先結束示範資料。';else try{await restore(t.files[0]);}catch(err){msg='還原失敗：'+err.message;}$('fmsg').textContent=msg;return;}
+ else if(t.id==='restore'){const file=t.files[0];if(!file)return;let msg='讀取完成。';try{await restore(file);}catch(err){msg='讀取失敗：'+err.message;}t.value='';render();setTimeout(()=>alert(msg),100);return;}
  t.blur();render();
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pw')document.querySelector('[data-a=login]').click();});
